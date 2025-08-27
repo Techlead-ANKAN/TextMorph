@@ -1,6 +1,35 @@
 
+
 import React, { useRef, useState } from "react";
-import Tesseract from "tesseract.js";
+
+// Set to true to use a cloud AI OCR API (Google Vision)
+const USE_AI_OCR = true;
+
+// Use Vite env variable for the API key
+const GOOGLE_VISION_API_KEY = import.meta.env.VITE_GOOGLE_VISION_API_KEY;
+const GOOGLE_VISION_API_URL = `https://vision.googleapis.com/v1/images:annotate?key=${GOOGLE_VISION_API_KEY}`;
+
+async function aiOcrRequest(imageBase64) {
+  // Remove the data URL prefix
+  const base64 = imageBase64.replace(/^data:image\/(png|jpeg);base64,/, "");
+  const body = {
+    requests: [
+      {
+        image: { content: base64 },
+        features: [{ type: "DOCUMENT_TEXT_DETECTION" }],
+      },
+    ],
+  };
+  const res = await fetch(GOOGLE_VISION_API_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json();
+  return (
+    data?.responses?.[0]?.fullTextAnnotation?.text || "No text found."
+  );
+}
 
 export default function App() {
   const videoRef = useRef(null);
@@ -59,10 +88,15 @@ export default function App() {
     setText("");
     setShowResult(false);
     try {
-      const result = await Tesseract.recognize(img, "eng", {
-        logger: (m) => {},
-      });
-      setText(result.data.text);
+      let resultText = "";
+      if (USE_AI_OCR) {
+        resultText = await aiOcrRequest(img);
+      } else {
+        const Tesseract = await import("tesseract.js");
+        const result = await Tesseract.recognize(img, "eng", { logger: () => {} });
+        resultText = result.data.text;
+      }
+      setText(resultText);
       setShowResult(true);
     } catch (e) {
       setText("Failed to extract text.");
@@ -87,23 +121,24 @@ export default function App() {
   }, [facingMode]);
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center bg-gray-900 text-white transition-all duration-500">
-      <div className="w-full max-w-md flex flex-col items-center">
+    <div className="min-h-screen flex flex-col items-center justify-center bg-gradient-to-br from-gray-950 to-gray-900 text-white px-2">
+      <div className="w-full max-w-sm flex flex-col items-center mt-4 mb-8">
         {/* Camera Preview */}
         {!showResult && (
-          <div className="relative w-full aspect-[3/4] rounded-xl overflow-hidden bg-black flex items-center justify-center">
+          <div className="relative w-full aspect-[3/4] rounded-3xl overflow-hidden bg-black flex items-center justify-center shadow-xl border border-gray-800">
             <video
               ref={videoRef}
               autoPlay
               playsInline
               className="w-full h-full object-cover"
+              style={{ borderRadius: '1.5rem' }}
             />
             <button
               onClick={switchCamera}
-              className="absolute top-3 right-3 bg-gray-800 bg-opacity-60 rounded-full p-2 hover:bg-gray-700 transition"
+              className="absolute top-3 right-3 bg-gray-900 bg-opacity-70 rounded-full p-2 hover:bg-gray-800 transition border border-gray-700 shadow"
               title="Switch Camera"
             >
-              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-6 h-6">
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-6 h-6">
                 <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5L18 21.75m0 0l2.25-2.25M18 21.75V15.75m-12-7.5L6 2.25m0 0L3.75 4.5M6 2.25v6.75" />
               </svg>
             </button>
@@ -115,8 +150,9 @@ export default function App() {
         {!showResult && (
           <button
             onClick={capture}
-            className="mt-6 w-16 h-16 bg-blue-600 rounded-full flex items-center justify-center shadow-lg hover:bg-blue-700 transition text-2xl"
+            className="mt-6 w-16 h-16 bg-blue-600 rounded-full flex items-center justify-center shadow-lg hover:bg-blue-700 transition text-3xl border-4 border-blue-400/30"
             title="Capture"
+            aria-label="Capture"
           >
             <span role="img" aria-label="Capture">📸</span>
           </button>
@@ -130,28 +166,29 @@ export default function App() {
         )}
         {/* Result Box */}
         {showResult && (
-          <div className="w-full mt-8 bg-gray-800 rounded-xl p-4 shadow-lg flex flex-col items-center transition-all duration-500">
-            <img src={image} alt="Captured" className="w-full rounded-lg mb-4" />
-            <div className="w-full max-h-48 overflow-y-auto bg-gray-900 rounded-lg p-3 text-base whitespace-pre-wrap font-mono mb-4">
+          <div className="w-full mt-8 bg-gray-900/90 rounded-3xl p-4 shadow-2xl flex flex-col items-center border border-gray-800 transition-all duration-500">
+            <img src={image} alt="Captured" className="w-full rounded-xl mb-4 border border-gray-800" />
+            <div className="w-full max-h-48 overflow-y-auto bg-gray-950 rounded-lg p-3 text-base whitespace-pre-wrap font-mono mb-4 border border-gray-800">
               {text || "No text found."}
             </div>
             <button
               onClick={copyText}
-              className="w-full py-2 bg-blue-600 rounded-lg text-white font-semibold hover:bg-blue-700 transition mb-2"
+              className="w-full py-2 bg-blue-600 rounded-lg text-white font-semibold hover:bg-blue-700 transition mb-2 shadow"
             >
               Copy Text
             </button>
             <button
               onClick={() => { setShowResult(false); setText(""); startCamera(); }}
-              className="w-full py-2 bg-gray-700 rounded-lg text-white font-semibold hover:bg-gray-600 transition"
+              className="w-full py-2 bg-gray-800 rounded-lg text-white font-semibold hover:bg-gray-700 transition border border-gray-700"
             >
               Scan Again
             </button>
           </div>
         )}
       </div>
-      <footer className="mt-10 text-gray-500 text-xs text-center opacity-80">
-        TextMorph &copy; {new Date().getFullYear()} | Powered by Tesseract.js
+      <footer className="mt-auto mb-4 text-gray-500 text-xs text-center opacity-80">
+        TextMorph &copy; {new Date().getFullYear()}<br />
+        <span className="text-gray-600">Handwriting OCR powered by Google Vision API</span>
       </footer>
     </div>
   );
